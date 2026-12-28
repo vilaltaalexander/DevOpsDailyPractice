@@ -1,0 +1,19 @@
+services:
+  web:
+    build: .
+    ports: ["127.0.0.1:8080:8080"]
+    environment:
+      DATABASE_URL: postgresql://drill:drill@db:5432/drill
+    volumes: ["./questions.yaml:/app/questions.yaml:ro"]
+    depends_on:
+      db: {condition: service_healthy}
+  db:
+    image: postgres:17-alpine
+    environment: {POSTGRES_USER: drill, POSTGRES_PASSWORD: drill, POSTGRES_DB: drill}
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "drill"]
+      interval: 3s
+      retries: 20
+volumes:
+  pgdata:

@@ -1,0 +1,57 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>DevOps drill</title>
+<style>
+body{background:#10232b;color:#e4eeea;font:16px/1.5 system-ui,sans-serif;max-width:760px;margin:auto;padding:20px}
+pre,input,code{font-family:ui-monospace,Menlo,monospace}
+pre{background:#071318;padding:14px;overflow-x:auto;white-space:pre;border-left:3px solid #e8b44c}
+select,button,input{font-size:15px;padding:8px;background:#19343f;color:inherit;border:1px solid #47707d;border-radius:3px}
+input{width:100%;box-sizing:border-box;background:#071318}
+.ok{color:#8fd694}.no{color:#ff9b85}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:4px;border-bottom:1px solid #2b4a55}
+</style></head><body>
+<h1>DevOps drill</h1>
+<select id="cat" aria-label="Topic"><option value="all">All topics</option></select>
+<select id="mode" aria-label="Queue"><option value="smart">Smart review</option><option value="due">Due only</option><option value="new">New only</option><option value="missed">Missed last time</option></select>
+<span id="counts"></span>
+<p id="problem"></p><pre id="term"></pre>
+<form id="form"><input id="cmd" aria-label="Your command" placeholder="$ type a command, then press Enter" autocomplete="off" autocapitalize="off" spellcheck="false"></form>
+<div id="result" aria-live="polite"></div>
+<p><button id="next">Next question</button> <button id="over" hidden>Mine also works, count it right</button></p>
+<details id="hist"><summary>History</summary><div style="overflow-x:auto"><table id="table"></table></div></details>
+<script>
+const $=id=>document.getElementById(id);let q=null,done=false,last='';
+const get=u=>fetch(u,{signal:AbortSignal.timeout(5000)}).then(r=>{if(!r.ok)throw Error();return r.json()});
+const post=b=>fetch('/api/answer',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(r=>{if(!r.ok)throw Error();return r.json()});
+async function next(){
+  const d=await get(`/api/next?category=${$('cat').value}&mode=${$('mode').value}&last=${last}`);
+  q=d.question;done=false;$('over').hidden=true;$('result').textContent='';$('cmd').value='';
+  $('counts').textContent=`${d.counts.due} due, ${d.counts.new} new, ${d.counts.missed} missed`;
+  $('problem').textContent=q?q.problem:'Nothing in this queue. Pick another topic or queue.';
+  $('term').textContent=q?q.terminal||'$ _':'';$('term').hidden=!q;$('form').hidden=!q;
+  if(q){last=q.id;$('cmd').focus()}
+}
+$('form').onsubmit=async e=>{
+  e.preventDefault();if(done){next();return}
+  if(!$('cmd').value.trim())return;done=true;
+  try{const r=await post({id:q.id,command:$('cmd').value});
+    const h=document.createElement('p'),a=document.createElement('pre'),x=document.createElement('p');
+    h.className=r.correct?'ok':'no';h.textContent=r.correct?'Correct':'Not matched';
+    a.textContent=r.answer;x.textContent=r.explain;$('result').replaceChildren(h,a,x);
+    $('over').hidden=r.correct;history_()
+  }catch{done=false;$('result').textContent='Could not save. Check: docker compose logs web'}
+};
+$('over').onclick=async()=>{await post({id:q.id,override:true});$('over').hidden=true;$('result').firstChild.textContent='Counted as correct';$('result').firstChild.className='ok';history_()};
+async function history_(){
+  const rows=await get('/api/history');
+  const line=(cells,tag)=>{const tr=document.createElement('tr');cells.forEach(c=>{const td=document.createElement(tag);td.textContent=c;tr.append(td)});return tr};
+  const t=s=>new Date(s).toLocaleString();
+  $('table').replaceChildren(line(['Question','Type','Last result','Accuracy','First done','Last done','Due'],'th'),
+    ...rows.map(r=>line([r.qid,r.category,r.correct?'right':'wrong',`${r.times_right}/${r.times_right+r.times_wrong}`,t(r.first_done),t(r.last_done),t(r.due)],'td')));
+}
+$('next').onclick=next;$('cat').onchange=$('mode').onchange=next;
+async function start(){
+  try{const c=await get('/api/categories');$('cat').length=1;c.forEach(x=>$('cat').add(new Option(x,x)));await next();await history_()}
+  catch{$('problem').textContent='Can’t load questions yet, retrying. If this stays, check: docker compose logs web';setTimeout(start,2000)}
+}
+start();
+</script></body></html>

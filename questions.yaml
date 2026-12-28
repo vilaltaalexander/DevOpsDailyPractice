@@ -1,0 +1,347 @@
+- id: port
+  category: linux
+  problem: 'nginx won''t start: port 80 is taken. Show which process is listening on it.'
+  terminal: |-
+    $ nginx -g 'daemon off;'
+    nginx: [emerg] bind() to 0.0.0.0:80 failed (98: Address already in use)
+    nginx: [emerg] still could not bind()
+  answer: sudo ss -tlnp | grep ':80 '
+  explain: -t TCP, -l listening, -n numeric, -p process.
+  accept:
+  - ss -[tlnp]{4} \| grep '?:80\b ?'?
+  - ss -[tlnp]{4} '?sport = :80'?
+  - lsof -i ?:80
+- id: users
+  category: linux
+  problem: Show user, group, PID and command name for any apache, httpd or nginx process.
+  terminal: |-
+    $ tail -n 2 /var/log/nginx/error.log
+    [crit] 912#912: *4 open() "/srv/site/index.html" failed (13: Permission denied)
+    $ ls -l /srv/site/index.html
+    -rw-r----- 1 deploy deploy 612 Dec 27 09:14 /srv/site/index.html
+  answer: ps -eo user,group,pid,comm | grep -E 'apache|httpd|nginx'
+  explain: -e all processes, -o picks columns.
+- id: tree
+  category: linux
+  problem: List every process with its owner and resource use, drawn as a parent/child tree.
+  terminal: |-
+    $ uptime
+     09:14:02 up 12 days,  load average: 14.22, 13.90, 11.05
+    # Something keeps spawning workers. Which parent owns them?
+  answer: ps auxf
+  explain: f draws the tree.
+  accept:
+  - ps (aux ?f|faux|fax?u)
+- id: kill
+  category: linux
+  problem: Stop process 4312 gracefully.
+  terminal: |-
+    $ top -b -n 1 | tail -n 2
+      PID USER   %CPU %MEM  COMMAND
+     4312 app    99.0  3.1  python3 worker.py
+  answer: kill 4312
+  explain: Sends SIGTERM. Use -9 only if that is ignored.
+  accept:
+  - kill -(15|TERM|SIGTERM) 4312
+- id: pkill
+  category: linux
+  problem: Stop all processes named worker, without looking up PIDs.
+  terminal: |-
+    $ tail -n 3 queue.log
+    09:13:58 worker[2201]: job 88 picked up twice
+    09:13:59 worker[2207]: job 88 picked up twice
+    09:14:00 worker[2219]: lock timeout
+  answer: pkill worker
+  explain: pkill matches by process name.
+  accept:
+  - killall worker
+- id: topip
+  category: linux
+  problem: Show the 10 IP addresses that appear most in /var/log/nginx/access.log.
+  terminal: |-
+    $ tail -n 3 /var/log/nginx/access.log
+    203.0.113.9 - - [27/Dec/2026:09:14:01] "GET /login HTTP/1.1" 401 188
+    203.0.113.9 - - [27/Dec/2026:09:14:01] "GET /login HTTP/1.1" 401 188
+    198.51.100.4 - - [27/Dec/2026:09:14:02] "GET / HTTP/1.1" 200 612
+  answer: grep -oE '\b([0-9]{1,3}\.){3}[0-9]{1,3}\b' /var/log/nginx/access.log | sort | uniq -c | sort -nr | head -n 10
+  explain: Extract, group, count, rank, trim.
+  accept:
+  - awk '\{ ?print \$1 ?\}' /var/log/nginx/access\.log \| sort \| uniq -c \| sort -(nr|rn) \| head (-n ?10|-10|)
+- id: after
+  category: linux
+  problem: Show each ERROR line in app.log plus the 5 lines after it.
+  terminal: |-
+    $ grep ERROR app.log
+    09:02:11 ERROR Unhandled exception in /checkout
+    09:07:45 ERROR Unhandled exception in /cart
+    # The stack traces are printed on the following lines.
+  answer: grep -A 5 ERROR app.log
+  explain: -A means after.
+  accept:
+  - grep -A ?5 '?ERROR'? app\.log
+- id: before
+  category: linux
+  problem: Show each ERROR line in app.log plus the 5 lines before it.
+  terminal: |-
+    $ grep ERROR app.log
+    09:02:11 ERROR worker exited unexpectedly
+    # What was logged leading up to it?
+  answer: grep -B 5 ERROR app.log
+  explain: -B means before.
+  accept:
+  - grep -B ?5 '?ERROR'? app\.log
+- id: context
+  category: linux
+  problem: Show each ERROR line in app.log with 5 lines on both sides.
+  terminal: |-
+    $ grep ERROR app.log
+    09:02:11 ERROR upstream reset connection
+    # You need what happened on both sides of this.
+  answer: grep -C 5 ERROR app.log
+  explain: -C means context.
+  accept:
+  - grep -C ?5 '?ERROR'? app\.log
+- id: fwlist
+  category: networking
+  problem: List firewall rules with numeric addresses, packet counters and rule numbers.
+  terminal: |-
+    $ curl -sS https://10.0.0.5
+    curl: (28) Failed to connect to 10.0.0.5 port 443: Connection timed out
+  answer: sudo iptables -L -n -v --line-numbers
+  explain: Rules are evaluated top to bottom.
+  accept:
+  - iptables (-L -n -v|-L -v -n|-nvL|-vnL|-nL -v) --line-numbers
+- id: fwdel
+  category: networking
+  problem: Delete the DROP rule shown.
+  terminal: |-
+    Chain INPUT (policy ACCEPT)
+    num  pkts  target  prot  source       destination
+    1     812  ACCEPT  tcp   0.0.0.0/0    0.0.0.0/0    tcp dpt:22
+    2      40  ACCEPT  tcp   0.0.0.0/0    0.0.0.0/0    tcp dpt:80
+    3      96  DROP    tcp   0.0.0.0/0    0.0.0.0/0    tcp dpt:443
+  answer: sudo iptables -D INPUT 3
+  explain: -D deletes by chain and rule number. Numbers shift after each delete.
+- id: df
+  category: disk
+  problem: Postgres reports no space. Check free space on the filesystem holding /opt/pgdata/main.
+  terminal: |-
+    $ tail -n 2 /var/log/postgresql/postgresql-17-main.log
+    PANIC:  could not write to file "pg_wal/xlogtemp.812": No space left on device
+    LOG:  database system is shut down
+  answer: df -h /opt/pgdata/main
+  explain: -h prints readable sizes.
+  accept:
+  - df -hT /opt/pgdata/main/?
+- id: inode
+  category: disk
+  problem: Writes fail but df -h shows free space. Check inodes for /opt/pgdata/main.
+  terminal: |-
+    $ touch /opt/pgdata/main/test
+    touch: cannot touch '/opt/pgdata/main/test': No space left on device
+    $ df -h /opt
+    Filesystem  Size  Used Avail Use% Mounted on
+    /dev/sdb1   100G   40G   60G  40% /opt
+  answer: df -i /opt/pgdata/main
+  explain: Many tiny files can use up all inodes.
+  accept:
+  - df -(ih|hi) /opt/pgdata/main/?
+- id: du
+  category: disk
+  problem: Show the size of each directory one level under /opt/pgdata/main, smallest to largest, on this filesystem only.
+  terminal: |-
+    $ df -h /opt
+    Filesystem  Size  Used Avail Use% Mounted on
+    /dev/sdb1   100G   98G  2.0G  98% /opt
+  answer: sudo du -xhd1 /opt/pgdata/main | sort -h
+  explain: -x stays on one filesystem, -d1 limits depth, sort -h orders the sizes.
+  accept:
+  - du -(xhd ?1|hxd ?1) /opt/pgdata/main/? \| sort -h
+- id: ls
+  category: disk
+  problem: List all files in /opt/pgdata, including hidden ones, with readable sizes.
+  terminal: |-
+    $ du -sh /opt/pgdata
+    38G     /opt/pgdata
+    # Which files are here, hidden ones included, and how big are they?
+  answer: ls -lah /opt/pgdata
+  explain: Directory sizes here exclude their contents; use du for that.
+  accept:
+  - ls -(?=[lah]*l)(?=[lah]*a)(?=[lah]*h)[lah]{3} /opt/pgdata/?
+- id: status
+  category: systemd
+  problem: Check whether nginx is running and see its recent log lines.
+  terminal: |-
+    $ curl -sS http://localhost
+    curl: (7) Failed to connect to localhost port 80: Connection refused
+  answer: systemctl status nginx
+  explain: Shows state, PID and recent journal entries.
+  accept:
+  - systemctl status nginx\.service
+- id: start
+  category: systemd
+  problem: Start the stopped nginx service.
+  terminal: |-
+    ○ nginx.service - A high performance web server
+         Loaded: loaded (/usr/lib/systemd/system/nginx.service; enabled)
+         Active: inactive (dead) since Sun 2026-12-27 09:01:12 UTC
+  answer: systemctl start nginx
+  explain: start does not enable it at boot.
+  accept:
+  - systemctl start nginx\.service
+- id: stop
+  category: systemd
+  problem: Stop the nginx service.
+  terminal: |-
+    $ curl -sI http://localhost | head -n 2
+    HTTP/1.1 200 OK
+    Server: nginx
+    # Maintenance window: nginx must go offline now.
+  answer: systemctl stop nginx
+  explain: Stops it until started again or rebooted.
+  accept:
+  - systemctl stop nginx\.service
+- id: restart
+  category: systemd
+  problem: Restart nginx.
+  terminal: |-
+    ● nginx.service - A high performance web server
+         Active: active (running) since Mon 2026-12-07 03:11:40 UTC
+    # Workers are wedged and requests hang.
+  answer: systemctl restart nginx
+  explain: Stop then start.
+  accept:
+  - systemctl restart nginx\.service
+- id: reload
+  category: systemd
+  problem: You edited /etc/systemd/system/api.service. Make systemd read the change.
+  terminal: |-
+    $ systemctl restart api
+    Warning: The unit file, source configuration file or drop-ins of api.service
+    changed on disk.
+  answer: sudo systemctl daemon-reload
+  explain: Then restart the service to apply it.
+- id: journal
+  category: systemd
+  problem: Show the last 50 journal lines for the api service.
+  terminal: |-
+    × api.service - Internal API
+         Active: failed (Result: exit-code) since Sun 2026-12-27 09:12:30 UTC
+        Process: 3120 ExecStart=/opt/api/run.sh (code=exited, status=1/FAILURE)
+  answer: journalctl -u api -n 50
+  explain: Many services log to the journal, not /var/log.
+  accept:
+  - journalctl (-u api(\.service)? -n ?50|-n ?50 -u api(\.service)?)( --no-pager)?
+- id: pg
+  category: database
+  problem: The postgresql service says active (exited). Show the status of it and every cluster unit.
+  terminal: |-
+    $ systemctl status postgresql
+    ● postgresql.service - PostgreSQL RDBMS
+         Active: active (exited) since Sun 2026-12-27 08:00:03 UTC
+    $ psql -h localhost
+    psql: error: connection to server failed: Connection refused
+  answer: sudo systemctl status 'postgresql*'
+  explain: The parent unit is a wrapper; cluster units show the real errors.
+  accept:
+  - systemctl status postgresql\*
+- id: ready
+  category: database
+  problem: Check whether Postgres on localhost port 5432 accepts connections.
+  terminal: |-
+    $ tail -n 1 app.log
+    09:14:00 ERROR could not connect to database at localhost:5432
+  answer: pg_isready -h localhost -p 5432
+  explain: A quick health check that needs no password.
+  accept:
+  - pg_isready( -h (localhost|127\.0\.0\.1))?( -p 5432)?
+- id: nodes
+  category: kubernetes
+  problem: List the cluster's nodes and their status.
+  terminal: |-
+    $ kubectl get pods
+    NAME        READY   STATUS    RESTARTS   AGE
+    api-7d9f    0/1     Pending   0          12m
+    web-5c2a    0/1     Pending   0          12m
+  answer: kubectl get nodes
+  explain: Look for NotReady.
+  accept:
+  - kubectl get (node|no)( -o wide)?
+- id: label
+  category: kubernetes
+  problem: A pod needs a node labeled disk=ssd. Label node worker-1.
+  terminal: |-
+    $ kubectl describe pod db-0 | tail -n 1
+      Warning  FailedScheduling  0/1 nodes are available: 1 node(s) didn't match
+               Pod's node affinity/selector.
+    $ grep -A 1 nodeSelector manifest.yml
+      nodeSelector:
+        disk: ssd
+  answer: kubectl label nodes worker-1 disk=ssd
+  explain: The label must match the pod's nodeSelector.
+  accept:
+  - kubectl label (node|no) worker-1 disk=ssd
+- id: apply
+  category: kubernetes
+  problem: You edited manifest.yml. Apply it to the cluster.
+  terminal: |-
+    $ grep replicas manifest.yml
+      replicas: 3          # just changed from 1
+    $ kubectl get deploy api
+    NAME   READY   UP-TO-DATE   AVAILABLE
+    api    1/1     1            1
+  answer: kubectl apply -f manifest.yml
+  explain: apply creates or updates the resources.
+  accept:
+  - kubectl apply -f ?\./manifest\.yml
+- id: logs
+  category: kubernetes
+  problem: Pod api-7d9f keeps crashing. Show logs from the previous container.
+  terminal: |-
+    $ kubectl get pods
+    NAME        READY   STATUS             RESTARTS      AGE
+    api-7d9f    0/1     CrashLoopBackOff   5 (40s ago)   6m
+  answer: kubectl logs api-7d9f --previous
+  explain: The previous container holds the crash output.
+  accept:
+  - kubectl logs (api-7d9f -p|-p api-7d9f|--previous api-7d9f)
+- id: describe
+  category: kubernetes
+  problem: Pod api-7d9f is stuck Pending. Show its details and events.
+  terminal: |-
+    $ kubectl get pods
+    NAME        READY   STATUS    RESTARTS   AGE
+    api-7d9f    0/1     Pending   0          15m
+  answer: kubectl describe pod api-7d9f
+  explain: Events at the bottom usually give the reason.
+  accept:
+  - kubectl describe (pods?|po)[ /]api-7d9f
+- id: whoami
+  category: aws
+  problem: A command was denied. Show which AWS identity you are using.
+  terminal: |-
+    $ aws s3 ls s3://prod-backups
+    An error occurred (AccessDenied) when calling the ListObjectsV2 operation:
+    Access Denied
+  answer: aws sts get-caller-identity
+  explain: Shows account and ARN.
+- id: s3ls
+  category: aws
+  problem: List the contents of the bucket my-logs.
+  terminal: |-
+    $ ./backup.sh
+    upload: ./db.dump to s3://my-logs/db.dump
+    # Confirm what is actually in the bucket.
+  answer: aws s3 ls s3://my-logs
+  explain: Add --recursive to go deeper.
+  accept:
+  - aws s3 ls (s3://)?my-logs/?
+- id: ec2
+  category: aws
+  problem: Describe your EC2 instances in the current region.
+  terminal: |-
+    $ ssh ubuntu@10.0.1.20
+    ssh: connect to host 10.0.1.20 port 22: Connection timed out
+    # Is the instance even running? Check its state.
+  answer: aws ec2 describe-instances
+  explain: Use --query to trim the output.
